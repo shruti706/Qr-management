@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>QR Payment System</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 500px;
+      margin: 50px auto;
+      padding: 20px;
+      background-color: #f5f5f5;
+    }
+    .container {
+      background-color: white;
+      padding: 30px;
+      border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    h1 {
+      color: #333;
+      text-align: center;
+    }
+    .input-section {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    input {
+      flex: 1;
+      padding: 10px;
+      border: 2px solid #ddd;
+      border-radius: 5px;
+      font-size: 16px;
+    }
+    button {
+      padding: 10px 20px;
+      background-color: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+    button:hover {
+      background-color: #45a049;
+    }
+    .payment-section {
+      display: none;
+      text-align: center;
+      margin-top: 30px;
+    }
+    .payment-section.active {
+      display: block;
+    }
+    .amount-display {
+      font-size: 28px;
+      color: #4CAF50;
+      font-weight: bold;
+      margin: 20px 0;
+      padding: 15px;
+      background-color: #e8f5e9;
+      border-radius: 5px;
+    }
+    #qr {
+      margin: 20px 0;
+      border: 2px solid #ddd;
+      padding: 10px;
+      border-radius: 5px;
+    }
+    .status-box {
+      padding: 15px;
+      border-radius: 5px;
+      font-size: 18px;
+      font-weight: bold;
+      margin-top: 20px;
+    }
+    .status-pending {
+      background-color: #fff3cd;
+      color: #856404;
+      border: 2px solid #ffc107;
+    }
+    .status-success {
+      background-color: #d4edda;
+      color: #155724;
+      border: 2px solid #28a745;
+    }
+    .test-button {
+      margin-top: 15px;
+      padding: 8px 15px;
+      background-color: #2196F3;
+      font-size: 14px;
+    }
+    .test-button:hover {
+      background-color: #0b7dda;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h1>💳 QR Payment System</h1>
+  
+  <div class="input-section">
+    <input type="number" id="amount" placeholder="Enter amount in ₹" />
+    <button onclick="createQR()">Generate QR</button>
+  </div>
+
+  <div class="payment-section" id="paymentSection">
+    <h2>Scan to Pay</h2>
+    <div class="amount-display">
+      Amount: ₹<span id="displayAmount">0</span>
+    </div>
+
+    <div style="background-color: #f0f0f0; padding: 10px; border-radius: 5px; margin: 15px 0; font-size: 14px;">
+      <strong>Pay to:</strong> <span id="merchantName">Loading...</span><br>
+      <strong>UPI:</strong> <span id="merchantUpi">Loading...</span>
+    </div>
+    
+    <img id="qr" style="max-width: 100%; height: auto;" />
+    
+    <div class="status-box status-pending" id="statusBox">
+      Status: <span id="status">Waiting</span>
+    </div>
+
+    <p style="margin-top: 15px; color: #666; font-size: 14px;">
+      Scan the QR code with your UPI app to complete the payment
+    </p>
+
+    <!-- Test button to simulate payment completion -->
+    <button class="test-button" onclick="simulatePayment()">🧪 DEMO: Test Payment Success</button>
+    
+    <p style="margin-top: 10px; color: #d32f2f; font-size: 12px; background: #ffebee; padding: 8px; border-radius: 3px;">
+      ⚠️ Demo button only for testing. Real payments require actual UPI scanning.
+    </p>
+  </div>
+</div>
+
+<script>
+  let txnId = null;
+  let statusCheckInterval = null;
+
+  function createQR() {
+    const amount = document.getElementById("amount").value;
+
+    if (!amount || amount <= 0) {
+      alert("Please enter a valid amount");
+      return;
+    }
+
+    fetch("http://localhost:5000/api/create-payment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount })
+    })
+    .then(res => res.json())
+    .then(data => {
+      txnId = data.txnId;
+      document.getElementById("qr").src = data.qrCodeImage;
+      document.getElementById("displayAmount").innerText = data.amount;
+      document.getElementById("merchantName").innerText = data.merchantName;
+      document.getElementById("merchantUpi").innerText = data.merchantUpi;
+      document.getElementById("status").innerText = "⏳ PENDING";
+      document.getElementById("paymentSection").classList.add("active");
+      
+      // Clear any existing interval
+      if (statusCheckInterval) clearInterval(statusCheckInterval);
+      
+      // Start checking payment status every 2 seconds
+      startStatusCheck();
+    })
+    .catch(err => alert("Error creating QR: " + err.message));
+  }
+
+  function startStatusCheck() {
+    statusCheckInterval = setInterval(() => {
+      if (!txnId) return;
+
+      fetch(`http://localhost:5000/api/payment-status/${txnId}`)
+        .then(res => res.json())
+        .then(data => {
+          const statusBox = document.getElementById("statusBox");
+          const statusSpan = document.getElementById("status");
+          
+          if (data.status === "SUCCESS") {
+            statusSpan.innerText = "✅ PAYMENT SUCCESSFUL!";
+            statusBox.classList.remove("status-pending");
+            statusBox.classList.add("status-success");
+            
+            // Stop checking status
+            clearInterval(statusCheckInterval);
+            
+            // Show alert
+            alert("Payment Successful! Thank you for your payment.\n\nRefreshing in 3 seconds...");
+            
+            // Auto-refresh page after 3 seconds
+            setTimeout(() => {
+              location.reload();
+            }, 3000);
+          } else {
+            statusSpan.innerText = "⏳ PENDING - Awaiting payment...";
+          }
+        })
+        .catch(err => console.log("Status check error:", err.message));
+    }, 2000);
+  }
+
+  // Test function to simulate payment completion
+  function simulatePayment() {
+    if (!txnId) {
+      alert("Please generate QR code first");
+      return;
+    }
+
+    fetch(`http://localhost:5000/api/complete-payment/${txnId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" }
+    })
+    .then(res => res.json())
+    .then(data => {
+      console.log("Payment simulated:", data);
+    })
+    .catch(err => alert("Error: " + err.message));
+  }
+</script>
+
+</body>
+</html>
